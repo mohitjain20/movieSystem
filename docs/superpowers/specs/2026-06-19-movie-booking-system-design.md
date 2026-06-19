@@ -50,16 +50,28 @@ It is immutable after creation so historical bookings are always priced correctl
 
 | Entity             | Key Fields                                                                         |
 |--------------------|------------------------------------------------------------------------------------|
-| `PricingTier`      | id, name (`REGULAR` / `PREMIUM` / `WEEKEND`), multiplier                          |
+| `PricingTier`      | id, tier_type (`SEAT_REGULAR` / `SEAT_PREMIUM` / `DAY_WEEKEND`), multiplier       |
 | `DiscountCode`     | id, code, type (`PERCENTAGE` / `FLAT`), value, usage_limit, used_count, expires_at |
 | `RefundPolicy`     | id, show (FK), list of `RefundPolicyTier`                                          |
 | `RefundPolicyTier` | id, refund_policy (FK), hours_before_show, refund_percentage                       |
+
+`PricingTier` covers two independent modifier axes:
+- **Seat-type tiers** (`SEAT_REGULAR` = 1.0×, `SEAT_PREMIUM` = 1.5×) — selected based on `Seat.type`
+- **Day-of-week tier** (`DAY_WEEKEND` = 1.2×) — applied when `Show.start_time` falls on Saturday or Sunday
+
+Both multipliers are looked up at show creation time and multiplied together to compute `ShowSeat.price`.
 
 ### Payment Domain
 
 | Entity    | Key Fields                                                                                   |
 |-----------|----------------------------------------------------------------------------------------------|
 | `Payment` | id, booking (FK), amount, status (`PENDING` / `SUCCESS` / `FAILED` / `REFUNDED`), transaction_id |
+
+### Notification Domain
+
+| Entity         | Key Fields                                                                   |
+|----------------|------------------------------------------------------------------------------|
+| `Notification` | id, type (`BOOKING_CONFIRMED` / `BOOKING_CANCELLED` / `BOOKING_FAILED`), recipient_email, message, sent_at |
 
 ### User Domain
 
@@ -186,13 +198,13 @@ Runs every 60 seconds. Seats freed here become immediately available for new hol
 
 Admin manages three global multipliers:
 
-| Tier      | Default Multiplier |
-|-----------|--------------------|
-| REGULAR   | 1.0×               |
-| PREMIUM   | 1.5×               |
-| WEEKEND   | 1.2×               |
+| Tier Type       | Default Multiplier | Applied When                          |
+|-----------------|--------------------|---------------------------------------|
+| `SEAT_REGULAR`  | 1.0×               | Seat type = REGULAR                   |
+| `SEAT_PREMIUM`  | 1.5×               | Seat type = PREMIUM                   |
+| `DAY_WEEKEND`   | 1.2×               | Show starts on Saturday or Sunday     |
 
-At show creation: `price = base_price × seat_type_multiplier × (1.2 if Saturday/Sunday else 1.0)`
+At show creation: `price = base_price × seat_type_multiplier × (DAY_WEEKEND multiplier if weekend else 1.0)`
 
 Multipliers stack — a `PREMIUM` seat on a weekend = base × 1.5 × 1.2. Prices are frozen at show creation time.
 
